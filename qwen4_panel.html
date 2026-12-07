@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Qwen4 · Panel</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #161616; --panel: #1d1d1d; --line: #2c2c2c; --text: #e8e8e8; --muted: #9a9a9a;
+    --accent: #4f8cff; --ok: #3ecf8e; --warn: #f5b041; --bad: #ef5350; --chip: #262626;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .app { display: grid; grid-template-columns: 320px 1fr; height: 100vh; }
+  aside { background: var(--panel); border-right: 1px solid var(--line); padding: 18px 18px 14px;
+    display: flex; flex-direction: column; gap: 18px; overflow-y: auto; }
+  .model { font-weight: 600; font-size: 13px; word-break: break-all; }
+  .status { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
+  .dot.loaded { background: var(--ok); } .dot.loading { background: var(--warn); animation: pulse 1s infinite; }
+  .dot.bad { background: var(--bad); }
+  @keyframes pulse { 50% { opacity: .35; } }
+  .group { display: flex; flex-direction: column; gap: 8px; }
+  .label { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  input[type=number] { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--line);
+    border-radius: 8px; padding: 8px 10px; font: inherit; font-variant-numeric: tabular-nums; }
+  input[type=number]:focus { outline: none; border-color: var(--accent); }
+  input:disabled { opacity: .4; }
+  .ctxHead { display: flex; align-items: baseline; justify-content: space-between; }
+  .ctxBig { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .ctxBig.small { font-size: 15px; }
+
+  /* log-scale slider with magnetic stops */
+  .slider-wrap { position: relative; padding: 6px 0 22px; }
+  input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 6px; border-radius: 999px;
+    background: linear-gradient(to right, var(--accent) var(--fill, 0%), #3a3a3a var(--fill, 0%)); outline: none; margin: 0; }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%;
+    background: #fff; border: 3px solid var(--accent); cursor: grab; position: relative; z-index: 2; }
+  input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #fff;
+    border: 3px solid var(--accent); cursor: grab; }
+  .ticks { position: absolute; left: 9px; right: 9px; top: 0; height: 100%; pointer-events: none; }
+  .tick { position: absolute; top: 3px; transform: translateX(-50%); display: flex; flex-direction: column;
+    align-items: center; pointer-events: auto; cursor: pointer; }
+  .tick i { width: 2px; height: 12px; background: #555; border-radius: 1px; }
+  .tick span { margin-top: 8px; font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+  .tick.on i { background: var(--accent); } .tick.on span { color: var(--accent); font-weight: 600; }
+  .warn { font-size: 12px; color: var(--warn); }
+
+  .switch { position: relative; width: 40px; height: 22px; flex: none; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .knob { position: absolute; inset: 0; background: #3a3a3a; border-radius: 999px; cursor: pointer; transition: .15s; }
+  .knob::before { content: ""; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px;
+    background: #fff; border-radius: 50%; transition: .15s; }
+  .switch input:checked + .knob { background: var(--accent); }
+  .switch input:checked + .knob::before { transform: translateX(18px); }
+  .hint { font-size: 12px; color: var(--muted); }
+  .hint.collapsed { display: none; }
+  .more { background: none; border: 0; padding: 0; margin: 0; font: inherit; font-size: 11.5px; color: var(--muted);
+    cursor: pointer; text-align: left; align-self: flex-start; }
+  .more::before { content: "▸ "; } .more.open::before { content: "▾ "; }
+  .more:hover { color: var(--text); } .more.warn { color: var(--warn); }
+  .stepper { display: grid; grid-template-columns: 34px 1fr 34px; gap: 6px; }
+  .stepper button { background: var(--chip); border: 1px solid var(--line); color: var(--text); border-radius: 8px;
+    font-size: 16px; cursor: pointer; }
+  .stepper button:disabled { opacity: .4; cursor: default; }
+  .stepper input { text-align: center; }
+  .seg { display: flex; gap: 6px; flex-wrap: wrap; }
+  .seg button { flex: 1; background: var(--chip); border: 1px solid var(--line); color: var(--text);
+    border-radius: 8px; padding: 6px 8px; font: inherit; font-size: 13px; cursor: pointer; }
+  .seg button.on { border-color: var(--accent); color: var(--accent); }
+  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; }
+  .btn { border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; font: inherit; font-weight: 600;
+    cursor: pointer; background: var(--chip); color: var(--text); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .mem { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
+  .membar { display: flex; height: 10px; border-radius: 999px; overflow: hidden; background: #2f2f2f; }
+  .membar .m { background: var(--accent); } .membar .o { background: #6b6b6b; }
+  .memlegend { display: flex; gap: 12px; color: var(--muted); font-size: 11.5px; flex-wrap: wrap; }
+  .memlegend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; vertical-align: 0; }
+  .verdict { font-size: 12.5px; line-height: 1.4; }
+  .verdict.ok { color: var(--ok); } .verdict.warn { color: var(--warn); }
+  .plan { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; font-size: 12.5px; line-height: 1.4; }
+  .plan > span:nth-child(odd) { color: var(--muted); }
+  .plan b { font-weight: 600; } .plan b.ok { color: var(--ok); } .plan b.warn { color: var(--warn); }
+  .plan.msg { display: block; color: var(--muted); }
+  .loaded-as { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 12px; }
+  .loaded-as b { color: var(--text); font-weight: 500; }
+  .err { color: var(--bad); font-size: 12.5px; min-height: 1em; }
+  .foot { margin-top: auto; font-size: 11.5px; color: var(--muted); }
+  .foot a { color: var(--muted); }
+  iframe { width: 100%; height: 100%; border: 0; background: var(--bg); }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <div>
+      <div class="model" id="model">Qwen4</div>
+      <div class="status"><span class="dot" id="dot"></span><span id="statusText">connecting…</span></div>
+    </div>
+
+    <div class="group">
+      <div class="ctxHead"><span class="label">Context length</span><span class="ctxBig" id="ctxBig">–</span></div>
+      <div class="slider-wrap">
+        <input type="range" id="ctxSlider" min="12" max="20" step="0.005">
+        <div class="ticks" id="ticks"></div>
+      </div>
+      <input type="number" id="ctx" min="1024" max="1048576" step="1024" title="Tokens, typed by hand">
+      <div class="warn" id="ctxWarn"></div>
+    </div>
+
+    <div class="group">
+      <div class="ctxHead"><span class="label">KV cache (K+V)</span><span class="ctxBig small" id="kvBig">–</span></div>
+      <div class="slider-wrap">
+        <input type="range" id="kvSlider" min="0" max="6" step="1">
+        <div class="ticks" id="kvTicks"></div>
+      </div>
+      <div class="hint">Qwen4 has KV in only 10 of 40 layers, so quantizing it saves little memory and can slow things down: on another model with few KV layers, q8_0 took llama.cpp from 45 to 27 t/s, and Vulkan expands quantized KV to f16 for long prompts. Use f16 when the context fits; quantize only to fit a long context. The placement box also shows the f16 size. There is no 2-bit KV type in this llama.cpp version.</div>
+    </div>
+
+    <div class="group">
+      <div class="label">Parallel slots</div>
+      <div class="seg" id="npSeg"></div>
+      <div class="hint">How many conversations the server serves at once (-np). One user needs 1; the server default is 4, and each slot keeps its own state memory.</div>
+    </div>
+
+    <div class="group">
+      <div class="ctxHead"><span class="label">VRAM margin</span><span class="ctxBig small" id="fitBig">–</span></div>
+      <div class="slider-wrap">
+        <input type="range" id="fitSlider" min="0" max="4096" step="64">
+        <div class="ticks" id="fitTicks"></div>
+      </div>
+      <div class="hint">Space left free on top of the real free VRAM. On Apply the panel measures what other programs use, computes the placement itself and hands it to the server (fit off); experts that don't fit go to the CPU on purpose. The server runs with the ReBAR fix (GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM=1, llama.cpp #33498): without it, Windows pushed part of the model into system RAM even with VRAM free. 256–512 MiB is usually enough; raise it if the Memory section shows "pushed out of VRAM".</div>
+    </div>
+
+    <div class="group">
+      <div class="row"><span>Experts in RAM (VRAM for the context)</span>
+        <label class="switch"><input type="checkbox" id="expRam"><span class="knob"></span></label></div>
+      <div class="hint">On: every expert layer stays in system RAM and the CPU computes it; the GPU keeps the shared part of the model (~2 GB) and the context. For long contexts. Generation gets clearly slower. MTP is switched off in this mode: here it slows decoding instead of speeding it up. Off: the panel fills the VRAM and only the experts that don't fit go to RAM.</div>
+    </div>
+
+    <div class="group">
+      <div class="label">Engram (n-gram table)</div>
+      <div class="seg" id="engramSeg"></div>
+      <div class="hint">The model does not load without it: llama.cpp makes the table a required tensor.</div>
+      <div class="row" style="margin-top:4px"><span>Load the table into RAM</span>
+        <label class="switch"><input type="checkbox" id="pleRam"><span class="knob"></span></label></div>
+      <div class="hint" id="pleHint"></div>
+    </div>
+
+    <div class="group">
+      <div class="row"><span>mmap</span>
+        <label class="switch"><input type="checkbox" id="mmap"><span class="knob"></span></label></div>
+      <div class="hint" id="mmapHint"></div>
+    </div>
+
+    <div class="group">
+      <div class="row"><span>MTP (multi-token prediction)</span>
+        <label class="switch"><input type="checkbox" id="mtp"><span class="knob"></span></label></div>
+      <div class="label" style="margin-top:4px">Draft length</div>
+      <div class="stepper">
+        <button id="draftMinus" type="button">−</button>
+        <input type="number" id="draft" min="1" max="8" step="1">
+        <button id="draftPlus" type="button">+</button>
+      </div>
+    </div>
+
+    <div class="actions">
+      <button class="btn primary" id="load">Load</button>
+      <button class="btn" id="unload">Unload</button>
+    </div>
+    <div class="err" id="err"></div>
+
+    <div class="loaded-as" id="loadedAs">Not loaded.</div>
+
+    <div class="group mem">
+      <div class="label">Placement (estimate)</div>
+      <div class="plan msg" id="planBox">calculating…</div>
+    </div>
+
+    <div class="group mem" id="memBox" hidden>
+      <div class="label">Memory</div>
+      <div class="membar"><div class="m" id="barModel"></div><div class="o" id="barOther"></div></div>
+      <div class="memlegend">
+        <span><i style="background:var(--accent)"></i>model</span>
+        <span><i style="background:#6b6b6b"></i>other programs</span>
+        <span><i style="background:#2f2f2f"></i>free</span>
+      </div>
+      <div id="memText"></div>
+      <div class="verdict" id="memVerdict"></div>
+    </div>
+
+    <div class="foot">Open the chat in its own tab: <a id="chatLink" target="_blank" rel="noopener"></a></div>
+  </aside>
+  <!-- the chat UI is another origin (other port): its copy buttons need clipboard permission from this page -->
+  <iframe id="chat" title="llama.cpp chat" allow="clipboard-read; clipboard-write"></iframe>
+</div>
+
+<script>
+const ROUTER_PORT = "__ROUTER_PORT__";
+const chatUrl = `http://localhost:${ROUTER_PORT}/`;
+const $ = id => document.getElementById(id);
+$("chat").src = chatUrl;
+$("chatLink").href = chatUrl; $("chatLink").textContent = chatUrl;
+
+// Option explanations (.hint) are collapsed by default; a small "details" toggle opens each one.
+// A hint that currently carries a warning ("Warning") colours its toggle so it is not missed while closed.
+document.querySelectorAll(".hint").forEach(h => {
+  const b = document.createElement("button");
+  b.type = "button"; b.className = "more"; b.textContent = "details";
+  h.classList.add("collapsed");
+  b.onclick = () => b.classList.toggle("open", !h.classList.toggle("collapsed"));
+  h.parentNode.insertBefore(b, h);
+  h.toggleBtn = b;
+});
+function markHintWarn(id) {
+  const h = $(id), warn = /Warning/.test(h.textContent);
+  h.toggleBtn.classList.toggle("warn", warn);
+  h.toggleBtn.textContent = warn ? "details (warning)" : "details";
+}
+
+// ---- context slider: log2 scale from 4K (2^12) to 1M (2^20), magnetic stops at 8K..1M ----
+const S_MIN = 12, S_MAX = 20, MAGNET = 0.18;            // magnet radius in log2 units
+const STOPS = [13, 14, 15, 16, 17, 18, 19, 20];          // 8K 16K 32K 64K 128K 256K 512K 1M
+const fmt = n => n >= 1048576 && n % 1048576 === 0 ? (n / 1048576) + "M"
+             : n % 1024 === 0 ? (n / 1024) + "K" : n.toLocaleString("en-US");
+const toTokens = x => Math.max(1024, Math.round(Math.pow(2, x) / 1024) * 1024);
+const toPos = n => Math.min(S_MAX, Math.max(S_MIN, Math.log2(n)));
+
+STOPS.forEach(s => {
+  const t = document.createElement("div");
+  t.className = "tick"; t.dataset.s = s;
+  t.style.left = ((s - S_MIN) / (S_MAX - S_MIN) * 100) + "%";
+  t.innerHTML = `<i></i><span>${fmt(2 ** s)}</span>`;
+  t.onclick = () => { setCtx(2 ** s); dirty = true; refreshForm(); };
+  $("ticks").appendChild(t);
+});
+
+function paintSlider(x) {
+  $("ctxSlider").style.setProperty("--fill", ((x - S_MIN) / (S_MAX - S_MIN) * 100) + "%");
+}
+function setCtx(n) {
+  $("ctx").value = n;
+  $("ctxSlider").value = toPos(n);
+  paintSlider(toPos(n));
+}
+$("ctxSlider").addEventListener("input", e => {
+  let x = parseFloat(e.target.value);
+  const near = STOPS.find(s => Math.abs(s - x) <= MAGNET);   // magnetic snap
+  if (near !== undefined) { x = near; e.target.value = near; }
+  $("ctx").value = toTokens(x);
+  paintSlider(x);
+  dirty = true; refreshForm();
+});
+$("ctx").addEventListener("input", () => {
+  const n = parseInt($("ctx").value, 10);
+  if (n > 0) { $("ctxSlider").value = toPos(n); paintSlider(toPos(n)); }
+  dirty = true; refreshForm();
+});
+
+// ---- KV cache slider: discrete steps from most to least precise (bits per value) ----
+const KV_LADDER = [["f16", 16], ["q8_0", 8.5], ["q5_1", 6], ["q5_0", 5.5], ["q4_1", 5], ["iq4_nl", 4.5], ["q4_0", 4.5]];
+const KV_SHORT = { f16: "f16", q8_0: "q8", q5_1: "q5_1", q5_0: "q5_0", q4_1: "q4_1", iq4_nl: "iq4", q4_0: "q4_0" };
+KV_LADDER.forEach(([k], i) => {
+  const t = document.createElement("div");
+  t.className = "tick"; t.dataset.k = k;
+  t.style.left = (i / (KV_LADDER.length - 1) * 100) + "%";
+  t.innerHTML = `<i></i><span>${KV_SHORT[k]}</span>`;
+  t.onclick = () => { setKv(k); dirty = true; refreshForm(); };
+  $("kvTicks").appendChild(t);
+});
+function setKv(k) {
+  let i = KV_LADDER.findIndex(([x]) => x === k);
+  if (i < 0) i = 1;                                  // types not on the ladder (bf16, f8_e4m3) fall back to q8_0
+  kvChoice = KV_LADDER[i][0];
+  $("kvSlider").value = i;
+  $("kvSlider").style.setProperty("--fill", (i / (KV_LADDER.length - 1) * 100) + "%");
+}
+$("kvSlider").addEventListener("input", e => { setKv(KV_LADDER[+e.target.value][0]); dirty = true; refreshForm(); });
+
+let state = null, dirty = false, engramChoice = null, kvChoice = null;
+
+// ---- fit margin slider: 0..4096 MiB, magnetic at the stops ----
+const FIT_MAX = 4096, FIT_STOPS = [0, 256, 512, 1024, 2048, 3072, 4096], FIT_MAGNET = 64;
+FIT_STOPS.forEach(v => {
+  const t = document.createElement("div");
+  t.className = "tick"; t.dataset.v = v;
+  t.style.left = (v / FIT_MAX * 100) + "%";
+  // 256 sits too close to 0 and 512 for a readable label: tick mark only
+  t.innerHTML = `<i></i><span>${v === 256 ? "" : v >= 1024 ? (v / 1024) + "G" : v}</span>`;
+  t.onclick = () => { setFit(v); dirty = true; refreshForm(); };
+  $("fitTicks").appendChild(t);
+});
+function setFit(v) {
+  $("fitSlider").value = v;
+  $("fitSlider").style.setProperty("--fill", (v / FIT_MAX * 100) + "%");
+}
+$("fitSlider").addEventListener("input", e => {
+  let v = +e.target.value;
+  const near = FIT_STOPS.find(s => Math.abs(s - v) <= FIT_MAGNET);
+  if (near !== undefined) v = near;
+  setFit(v); dirty = true; refreshForm();
+});
+
+let memInfo = null;   // last /api/memory answer, for the RAM hint
+let npChoice = 1;     // parallel slots
+
+function form() {
+  return { ctx: parseInt($("ctx").value, 10), mmap: $("mmap").checked, mtp: $("mtp").checked,
+           draft: parseInt($("draft").value, 10), engram: engramChoice, kv: kvChoice, ple_ram: $("pleRam").checked,
+           fit_margin: +$("fitSlider").value, experts_ram: $("expRam").checked, parallel: npChoice };
+}
+function setForm(s) {
+  setCtx(s.ctx); $("mmap").checked = s.mmap; $("mtp").checked = s.mtp; $("draft").value = s.draft;
+  setFit(s.fit_margin ?? 1024);
+  $("pleRam").checked = !!s.ple_ram; $("expRam").checked = !!s.experts_ram; $("mtp").disabled = !!s.experts_ram;
+  engramChoice = s.engram; setKv(s.kv); npChoice = s.parallel || 1;
+  refreshForm();
+}
+// Segmented buttons; rebuilt only when the option list changes
+function renderSeg(id, list, onPick) {
+  const seg = $(id);
+  if (seg.dataset.list === list.join(",")) return;
+  seg.dataset.list = list.join(",");
+  seg.innerHTML = "";
+  list.forEach(k => {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = k; b.dataset.k = k;
+    b.onclick = () => { onPick(k); dirty = true; refreshForm(); };
+    seg.appendChild(b);
+  });
+}
+function refreshForm() {
+  const f = form();
+  $("ctxBig").textContent = f.ctx > 0 ? fmt(f.ctx) : "–";
+  document.querySelectorAll(".tick").forEach(t => t.classList.toggle("on", 2 ** +t.dataset.s === f.ctx));
+  document.querySelectorAll("#engramSeg button").forEach(b => b.classList.toggle("on", b.dataset.k === f.engram));
+  document.querySelectorAll("#npSeg button").forEach(b => b.classList.toggle("on", +b.dataset.k === f.parallel));
+  document.querySelectorAll("#kvTicks .tick").forEach(t => t.classList.toggle("on", t.dataset.k === f.kv));
+  const kvBits = (KV_LADDER.find(([k]) => k === f.kv) || [, "?"])[1];
+  $("kvBig").textContent = f.kv ? `${f.kv} · ${String(kvBits)} bit` : "–";
+  $("ctxWarn").textContent = f.ctx > 131072
+    ? "Above 128K the context usually needs quantized KV or experts in RAM; check the placement box." : "";
+  $("draft").disabled = $("draftMinus").disabled = $("draftPlus").disabled = !f.mtp;
+  $("fitBig").textContent = f.fit_margin + " MiB";
+  document.querySelectorAll("#fitTicks .tick").forEach(t => t.classList.toggle("on", +t.dataset.v === f.fit_margin));
+  // n-gram table in RAM: cost = the selected table's file size; compare with RAM that would be free after a reload
+  const tbl = state && state.engram_sizes ? state.engram_sizes[f.engram] || 0 : 0;
+  if (f.ple_ram) {
+    let txt = `On: the whole table (${gb(tbl)} GB) is read into RAM at load.`;
+    if (memInfo && memInfo.sys_total) {
+      const avail = (memInfo.sys_free || 0) + (memInfo.pid ? (memInfo.ram_private || 0) : 0);
+      if (tbl + 2 * 2 ** 30 > avail)
+        txt += ` Warning: about ${gb(avail)} GB of RAM will be free at reload; if the table does not fit, the system pages to disk and everything slows down.`;
+    }
+    $("pleHint").textContent = txt;
+  } else {
+    $("pleHint").textContent = "Off: rows are read from disk on demand (~1 KB per token); Windows keeps the frequent ones in its RAM cache.";
+  }
+  markHintWarn("pleHint");
+  $("mmapHint").textContent = f.mmap ? "on: --load-mode mmap" : "off: --load-mode none (less RAM)";
+  updateButtons();
+}
+
+// What the running instance was actually started with, read from its argument list.
+function loadedSettings(args) {
+  const get = k => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
+  const shard = get("--shard") || get("--ple") || "";
+  const m = shard.match(/engram-(.+)\.gguf_file$/);
+  return { ctx: +get("--ctx-size"), mmap: get("--load-mode") === "mmap",
+           mtp: get("--spec-type") === "draft-mtp", draft: +(get("--spec-draft-n-max") || 0),
+           engram: m ? m[1] : "?", kv: get("--cache-type-k") || "f16", ple_ram: get("--lazy-mode") === "off",
+           fit_margin: +(get("--fit-target") || 1024), kv_ram: args.includes("--no-kv-offload") || args.includes("-nkvo"),
+           experts_ram: !!state && get("--override-tensor") === state.expert_rule,
+           parallel: +(get("--parallel") || 4) };   // no --parallel = the server default, 4 slots
+}
+const same = (a, b) => a.ctx === b.ctx && a.mmap === b.mmap && a.mtp === b.mtp && a.engram === b.engram
+                       && a.kv === b.kv && a.ple_ram === b.ple_ram && a.fit_margin === b.fit_margin
+                       && !!a.experts_ram === !!b.experts_ram && a.parallel === b.parallel
+                       && !!a.kv_ram === !!b.kv_ram && (!a.mtp || a.draft === b.draft);  // KV-in-RAM loads read as changed
+
+function updateButtons() {
+  if (!state) return;
+  const v = state.status.value, busy = !!state.busy || v === "loading";
+  const loaded = v === "loaded" || v === "sleeping";
+  // an instance started the old way (server-side --fit, no panel placement) can be re-applied with the same settings
+  // ...and so can one whose router runs without the ReBAR fix (the next Apply restarts the router with it)
+  const oldPlacement = loaded && (!state.status.args.includes("--n-gpu-layers") || !state.router_env_ok);
+  const changed = loaded && (oldPlacement || !same(form(), loadedSettings(state.status.args)));
+  $("load").textContent = loaded ? (changed ? "Apply and reload" : "Loaded") : "Load";
+  $("load").disabled = busy || (loaded && !changed);
+  $("unload").disabled = busy || !loaded;
+}
+
+const STATUS_TR = { loaded: "loaded", loading: "loading…", unloaded: "not loaded", sleeping: "sleeping (idle)",
+  "router-down": "server unreachable", missing: "model not in the list" };
+const BUSY_TR = { applying: "applying settings…", restarting: "restarting the server with the ReBAR fix…",
+  planning: "calculating placement…", loading: "loading…", unloading: "unloading…" };
+
+let loadedSig = null;   // argument list of the loaded instance at the last poll ("" = none, null = not polled yet)
+async function poll() {
+  try {
+    const r = await fetch("/api/state", { cache: "no-store" });
+    state = await r.json();
+    $("model").textContent = state.model;
+    renderSeg("engramSeg", state.engrams || [], k => { engramChoice = k; });
+    renderSeg("npSeg", ["1", "2", "4"], k => { npChoice = +k; });
+    const v = state.status.value;
+    $("statusText").textContent = state.busy ? BUSY_TR[state.busy] : (STATUS_TR[v] || v);
+    $("dot").className = "dot " + (v === "loaded" ? "loaded" : (v === "loading" || state.busy) ? "loading"
+      : (v === "router-down" || state.status.failed) ? "bad" : "");
+    if (!dirty) setForm(state.settings);
+    if (state.last_error) $("err").textContent = state.last_error;
+    // The chat UI reads the context size when it loads; after a (re)load with other settings it kept showing the
+    // old one (8.19K with a 64K instance). Reload the chat when a new instance has just come up:
+    // nothing can be generating at that moment, since the router does not auto-load.
+    const sig = (v === "loaded" || v === "sleeping") ? state.status.args.join(" ") : "";
+    if (loadedSig !== null && sig && sig !== loadedSig) $("chat").src = chatUrl;
+    loadedSig = sig;
+    if (v === "loaded" || v === "sleeping") {
+      const l = loadedSettings(state.status.args);
+      $("loadedAs").innerHTML = `Loaded with: <b>${fmt(l.ctx)}</b> context · KV <b>${l.kv}</b>${l.kv_ram ? " (<b>in RAM</b>)" : ""} · engram <b>${l.engram}</b>`
+        + ` (<b>${l.ple_ram ? "in RAM" : "from disk"}</b>) · VRAM margin <b>${l.fit_margin} MiB</b>`
+        + ` · MTP <b>${l.mtp ? l.draft : "off"}</b> · mmap <b>${l.mmap ? "on" : "off"}</b> · slots <b>${l.parallel}</b>`
+        + (l.experts_ram ? " · experts <b>in RAM</b>" : "")
+        + (state.router_env_ok ? "" : " · server <b>on old settings</b> (no ReBAR fix or log; Apply restarts it)");
+    } else {
+      $("loadedAs").textContent = state.status.failed ? "The last load failed; see the server output." : "Not loaded.";
+    }
+    refreshForm();
+  } catch (e) {
+    $("statusText").textContent = "panel server unreachable"; $("dot").className = "dot bad";
+  }
+}
+
+async function post(path, body) {
+  $("err").textContent = "";
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify(body || {}) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) $("err").textContent = j.error || ("Error " + r.status);
+  return r.ok;
+}
+
+$("draft").addEventListener("input", () => { dirty = true; refreshForm(); });
+// Experts in RAM turns MTP off (it slows decoding there) and locks it; turning experts back to the GPU restores it
+let mtpPref = null;
+function lockMtp(expOn) {
+  if (expOn) { if (!$("mtp").disabled) mtpPref = $("mtp").checked; $("mtp").checked = false; }
+  else if ($("mtp").disabled && mtpPref !== null) $("mtp").checked = mtpPref;
+  $("mtp").disabled = expOn;
+}
+$("expRam").addEventListener("change", () => lockMtp($("expRam").checked));
+["mmap", "mtp", "pleRam", "expRam"].forEach(id => $(id).addEventListener("change", () => { dirty = true; refreshForm(); }));
+$("draftMinus").onclick = () => { $("draft").value = Math.max(1, form().draft - 1); dirty = true; refreshForm(); };
+$("draftPlus").onclick = () => { $("draft").value = Math.min(8, form().draft + 1); dirty = true; refreshForm(); };
+$("load").onclick = async () => { if (await post("/api/apply", { ...form(), load: true })) dirty = false; poll(); };
+$("unload").onclick = async () => { await post("/api/unload"); poll(); };
+
+// ---- memory: VRAM split and whether the model's GPU buffers really sit in VRAM ----
+// GB here = GiB, as in Task Manager.
+const gb = b => (b / 2 ** 30).toLocaleString("en-US", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
+// Last finished request, from the server's own timing lines: was the conversation re-used from the prompt cache?
+const num = (n, d = 0) => n.toLocaleString("en-US", { maximumFractionDigits: d, minimumFractionDigits: d });
+function lastReqLine(r) {
+  if (!r || !r.prompt_n) return "";
+  const total = r.prompt_n + (r.cached_n || 0);
+  return `<br>Last request: prompt <b>${num(total)}</b> tokens, from cache <b>${num(r.cached_n || 0)}</b>`
+    + ` (processed ${num(r.prompt_n)}, ${num(r.prompt_tps)} t/s)`
+    + (r.gen_n ? ` · answer <b>${num(r.gen_n)}</b> tokens, <b>${num(r.gen_tps, 1)}</b> t/s` : "")
+    + (r.accept !== undefined ? ` · MTP accepted <b>${num(r.accept * 100)}%</b> (mean ${num(r.mean_len, 2)})` : "");
+}
+async function pollMemory() {
+  try {
+    const d = await (await fetch("/api/memory", { cache: "no-store" })).json();
+    memInfo = d;
+    const sysLine = d.sys_total ? `<br>System RAM: <b>${gb(d.sys_total - (d.sys_free || 0))} / ${gb(d.sys_total)} GB</b> used` : "";
+    const total = d.vram_total || 0, used = d.gpu_used || 0, model = d.pid ? (d.vram || 0) : 0;
+    const other = Math.max(0, used - model);
+    $("memBox").hidden = !total;
+    if (!total) return;
+    $("barModel").style.width = (model / total * 100) + "%";
+    $("barOther").style.width = (other / total * 100) + "%";
+    // Where layers go is shown by the fit plan above; this block only reports the measured numbers.
+    // (An earlier "model VRAM < file size" rule was wrong: token_embd always stays on the CPU by design.)
+    const loaded = state && (state.status.value === "loaded" || state.status.value === "sleeping") && d.pid;
+    if (loaded) {
+      // "Shared" = the process's GPU-visible memory in system RAM: the CPU-side weights in pinned memory
+      // (expected: token_embd + experts the plan put on the CPU) plus GPU buffers Windows pushed out of VRAM (slow)
+      const shared = d.vram_shared || 0;
+      let cpuW = Math.min(shared, d.expected_shared || 0), pushed = shared - cpuW, bufLine = "";
+      // With the instance's own log (buffer sizes it allocated) the check is exact:
+      // everything allocated on Vulkan0 should be dedicated VRAM; whatever is not, Windows pushed to RAM.
+      const vk = (d.buffers || {}).Vulkan0, host = (d.buffers || {}).Vulkan_Host;
+      if (vk) {
+        const sum = o => Object.values(o || {}).reduce((a, b) => a + b, 0) * 2 ** 20;
+        const gpuBuf = sum(vk);
+        pushed = Math.max(0, gpuBuf - model);
+        cpuW = sum(host);
+        const names = { model: "weights", KV: "KV", compute: "compute", RS: "state", rotation: "rotation", output: "output" };
+        const parts = Object.keys(names).filter(k => vk[k]).map(k => `${names[k]} ${gb(vk[k] * 2 ** 20)}`);
+        bufLine = `<br>VRAM buffers allocated: <b>${gb(gpuBuf)} GB</b> (${parts.join(" · ")})`;
+      }
+      $("memText").innerHTML = `GPU: <b>${gb(used)} / ${gb(total)} GB</b> used (model ${gb(model)}, others ${gb(other)})`
+        + `<br>Model: <b>${gb(model)} GB in VRAM</b> · CPU-side weights <b>${gb(cpuW)} GB</b>`
+        + ` · pushed out of VRAM <b>${gb(pushed)} GB</b>` + bufLine + lastReqLine(d.last_req)
+        + `<br>Model's physical RAM: <b>${gb(d.ram_ws || 0)} GB</b>` + sysLine;
+      if (pushed > 0.3 * 2 ** 30) {
+        $("memVerdict").className = "verdict warn";
+        $("memVerdict").textContent = `Windows pushed ${gb(pushed)} GB of the model out of VRAM into system RAM; the GPU `
+          + "reads it over PCIe, which is slow. "
+          + (state.router_env_ok
+            ? `Raise the VRAM margin by ~${Math.ceil((pushed / 2 ** 20 + 256) / 512) * 512} MiB and Apply: that many experts go to the CPU on purpose.`
+            : "The cause is llama.cpp's ReBAR bug (#33498), which happens even with VRAM free. Press Apply: the server restarts with the fix.");
+      } else {
+        $("memVerdict").className = "verdict ok";
+        $("memVerdict").textContent = loadedSettings(state.status.args).experts_ram
+          ? "Isolation holds: experts in RAM, context (KV) and the rest in VRAM."
+          : "All of the model's GPU memory is in VRAM.";
+      }
+    } else {
+      $("memText").innerHTML = `GPU: <b>${gb(used)} / ${gb(total)} GB</b> used, free <b>${gb(total - used)} GB</b>` + sysLine;
+      $("memVerdict").textContent = "";
+    }
+  } catch (e) { /* panel server restarting */ }
+}
+
+// ---- fit plan: llama-fit-params dry run for the settings in the form (debounced, cached on the server) ----
+// Asked again each minute too, quietly: the other programs' VRAM use changes (the server recomputes only then).
+let planKey = "", planMinute = 0, planTimer = null, planSeq = 0;
+function planFor(f) { return JSON.stringify([f.ctx, f.kv, f.fit_margin, f.engram, f.ple_ram, f.mtp, f.experts_ram, f.parallel]); }
+function schedulePlan() {
+  if (!state || state.busy) return;
+  const f = form(), key = planFor(f), minute = Math.floor(Date.now() / 60000);
+  if (key === planKey && minute === planMinute) return;
+  const quiet = key === planKey;
+  planKey = key; planMinute = minute;
+  clearTimeout(planTimer);
+  if (!quiet) { $("planBox").className = "plan msg"; $("planBox").textContent = "calculating…"; }
+  planTimer = setTimeout(async () => {
+    const seq = ++planSeq;
+    try {
+      const r = await fetch("/api/plan", { method: "POST", headers: { "Content-Type": "application/json" },
+                                           body: JSON.stringify(f) });
+      const p = await r.json();
+      if (seq === planSeq) renderPlan(p, f);
+    } catch (e) { if (seq === planSeq) $("planBox").textContent = "no plan"; }
+  }, 700);
+}
+// Short summary in GB. MiB inputs: p.gpu = all-on-GPU estimate [weights, KV, compute] (MTP layer not included),
+// p.moved_mib = what the plan's -ot/-ngl moves to RAM, p.mtp_mib = MTP weights (0 when MTP is off).
+const g = n => (n / 1024).toLocaleString("en-US", { maximumFractionDigits: n < 1024 ? 2 : 1, minimumFractionDigits: n < 1024 ? 2 : 1 });
+function renderPlan(p, f) {
+  const box = $("planBox");
+  if (!p.ok) {
+    box.className = "plan msg";
+    box.textContent = p.stale ? "Model loaded: the placement for new settings is computed on Apply, with the GPU free."
+                              : "Could not compute: " + (p.error || "?");
+    return;
+  }
+  const [gm, gc, gx] = p.gpu, tokEmb = Math.max(0, p.host[0] - p.engram_mib), moved = p.moved_mib || 0;
+  const layers = [...p.cpu_layers, ...p.partial_layers].sort((a, b) => a - b);
+  const vram = gm + (p.mtp_mib || 0) + (p.scratch_mib || 0) + gc + gx - moved, ram = tokEmb + moved;
+  // whole layers below the GPU start (short -ngl) plus layers whose experts the -ot rules send to the CPU
+  const lo = p.low_layers ? [0, ...layers] : layers;
+  const over = lo.length
+    ? `<b class="warn">${p.sizes_known ? g(moved) + " GB" : "yes"}</b> (layers ${lo[0]}–${lo[lo.length - 1]})`
+    : `<b class="ok">none</b>`;
+  box.className = "plan";
+  box.innerHTML = `<span>Estimate</span><span><b>${g(vram + ram)} GB</b></span>`
+    + (p.experts_ram ? `<span>Experts</span><span>in RAM <b>${g(moved)} GB</b> (all)</span>`
+                     : `<span>Offloaded</span><span>${over}</span>`)
+    + (p.over_mib > 0 ? `<span>Does not fit</span><span><b class="warn">${g(p.over_mib)} GB over</b> (lower the context or the KV type)</span>` : "")
+    + `<span>Placement</span><span>VRAM <b>${g(vram)} GB</b> · RAM <b>${g(ram)} GB</b></span>`
+    + `<span>KV</span><span>in VRAM <b>${g(gc)} GB</b>`
+       + (p.kv_f16_mib && p.kv_f16_mib > gc ? ` (f16 would be ${g(p.kv_f16_mib)} GB)` : "") + `</span>`
+    + ((p.mtp_mib || p.scratch_mib) ? `<span>Reserved</span><span>`
+       + [p.mtp_mib ? `MTP ${g(p.mtp_mib)} GB` : "", p.scratch_mib ? `KV expansion ${g(p.scratch_mib)} GB` : ""].filter(Boolean).join(" · ")
+       + `</span>` : "")
+    + `<span>Engram</span><span>${f.ple_ram ? "in RAM" : "on disk (mmap)"} <b>${g(p.engram_mib)} GB</b></span>`
+    + (p.real_free_mib ? `<span>Free VRAM</span><span><b>${g(p.real_free_mib)} GB</b>`
+       + (p.vk_free_mib ? ` (Vulkan reports ${g(p.vk_free_mib)} GB)` : "") + `</span>` : "");
+}
+setInterval(schedulePlan, 1000);
+
+poll(); setInterval(poll, 1500);
+pollMemory(); setInterval(pollMemory, 5000);
+</script>
+</body>
+</html>
